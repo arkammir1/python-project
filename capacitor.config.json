@@ -1,0 +1,8 @@
+{
+  "appId": "com.pythonmathengine.app",
+  "appName": "Python Math Engine",
+  "webDir": "frontend",
+  "server": {
+    "androidScheme": "https"
+  }
+}
