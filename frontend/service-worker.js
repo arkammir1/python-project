@@ -1,5 +1,5 @@
 
-const CACHE_NAME = "python-math-engine-v3";
+const CACHE_NAME = "python-math-engine-v4";
 
 const APP_SHELL = [
   "./",
