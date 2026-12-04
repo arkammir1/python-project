@@ -19,7 +19,14 @@ from sympy.parsing.sympy_parser import (
     convert_xor,
 )
 
-app = FastAPI(title="Python Math Engine API", version="0.3.0")
+# Support both Render's main:app and local backend.main:app.
+if __package__:
+    from .handwriting import router as handwriting_router
+else:
+    from handwriting import router as handwriting_router
+
+app = FastAPI(title="Python Math Engine API", version="0.4.0")
+app.include_router(handwriting_router)
 
 app.add_middleware(
     CORSMiddleware,

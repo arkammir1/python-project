@@ -48,6 +48,9 @@ const previewImage = document.getElementById("preview-image");
 
 let activeMode = "math";
 let selectedImage = null;
+let recognitionController = null;
+const recognizeButton = document.getElementById("recognize-image");
+const imageStatus = document.getElementById("image-status");
 let currentObjectUrl = null;
 let isCalculating = false;
 let resizeTimeout = null;
@@ -289,15 +292,18 @@ function handleImageSelection(event) {
   previewImage.src = currentObjectUrl;
   imagePreview.hidden = false;
 
-  document.getElementById("image-status").textContent =
-    "Image attached. Handwriting recognition is not connected yet.";
-
-  setStatus("Image attached. Type the equation to continue.");
+  imageStatus.textContent = "Image attached. Crop to a single expression for best results.";
+  recognizeButton.disabled = false;
+  setStatus("Select Recognize equation to convert the image into editable mathematics.");
 
   event.target.value = "";
 }
 
 function clearImage() {
+  if (recognitionController) recognitionController.abort();
+  recognitionController = null;
+  recognizeButton.disabled = false;
+  recognizeButton.textContent = "Recognize equation";
   selectedImage = null;
 
   if (currentObjectUrl) {
@@ -312,6 +318,98 @@ function clearImage() {
 document.getElementById("remove-image").addEventListener("click", () => {
   clearImage();
   setStatus("Image removed.");
+});
+
+// Decode and downsize on-device to reduce upload size and remove photo metadata.
+async function prepareRecognitionImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, 2400 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Could not prepare the image.");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.9));
+    if (!blob || blob.size > 4 * 1024 * 1024) {
+      throw new Error("Image is too large. Crop it and try again.");
+    }
+    return blob;
+  } catch (error) {
+    if (error.name === "EncodingError") {
+      throw new Error("This image could not be opened. Try a JPEG, PNG or screenshot.");
+    }
+    throw error;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+recognizeButton.addEventListener("click", async () => {
+  if (!selectedImage || recognitionController) return;
+  if (getActiveExpression() && !window.confirm("Replace the current equation with the recognized expression?")) return;
+
+  const file = selectedImage;
+  const initialMode = activeMode;
+  const initialExpression = getActiveExpression();
+  const controller = new AbortController();
+  recognitionController = controller;
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 60000);
+  recognizeButton.disabled = true;
+  recognizeButton.textContent = "Recognizing...";
+  imageStatus.textContent = "Reading the handwritten mathematics...";
+  setStatus("");
+
+  try {
+    const image = await prepareRecognitionImage(file);
+    if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
+    const response = await fetch(API_URL + "/recognize", {
+      method: "POST",
+      headers: {"Content-Type": "image/jpeg"},
+      body: image,
+      signal: controller.signal
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(typeof data.detail === "string"
+      ? data.detail : "Recognition unavailable. Please try again.");
+    if (typeof data.latex !== "string" || !data.latex.trim()) {
+      throw new Error("No equation detected. Try a clearer photo.");
+    }
+    if (controller.signal.aborted || selectedImage !== file) return;
+    if (activeMode !== initialMode || getActiveExpression() !== initialExpression) {
+      imageStatus.textContent = "Your input changed. Select Recognize equation again to replace it.";
+      return;
+    }
+    switchMode("math");
+    mathInput.setValue(data.latex);
+    resultPanel.hidden = true;
+    graphRange.hidden = true;
+    updateInputState();
+    imageStatus.textContent = "Equation recognized. Check and edit it before calculating.";
+    setStatus("Verify the equation, then choose an operation.");
+  } catch (error) {
+    if (selectedImage !== file || recognitionController !== controller) return;
+    imageStatus.textContent = timedOut ? "Recognition timed out. Try again."
+      : error.name === "AbortError" ? "Recognition canceled."
+      : error.message || "Could not recognize this image.";
+  } finally {
+    clearTimeout(timeout);
+    if (recognitionController === controller) {
+      recognitionController = null;
+      recognizeButton.disabled = false;
+      recognizeButton.textContent = "Recognize equation";
+    }
+  }
 });
 
 // =========================================
