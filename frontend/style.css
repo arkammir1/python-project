@@ -854,3 +854,39 @@ footer {
 .privacy-details { font-size: 11px; color: #999; margin: 9px 12px 0; line-height: 1.5; }
 .privacy-details summary { cursor: pointer; width: fit-content; }
 .privacy-details p { margin: 6px 0; }
+
+
+/* Typeset mathematics without bringing back input-mode tabs. */
+.composer #math-input {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 5px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: white;
+  font-size: clamp(21px, 4.7vw, 26px);
+  --caret-color: white;
+  --selection-background-color: #404040;
+  --placeholder-color: #999;
+}
+.composer #math-input::part(menu-toggle),
+.composer #math-input::part(virtual-keyboard-toggle) { display: none; }
+.composer #math-keyboard {
+  border: 0; width: 34px; height: 38px; color: #aaa; font-size: 17px;
+}
+.answer-main, .answer-value, .step-content, .answer-coordinate strong {
+  min-width: 0;
+  overflow-x: auto;
+}
+.answer-main .rendered-math, .step-content .rendered-math,
+.answer-value .rendered-math {
+  display: block; max-width: 100%; overflow-x: auto; padding: 5px 0;
+}
+.answer-main .katex { font-size: 1.08em; }
+.step-content .katex, .answer-value .katex { font-size: 1.12em; }
+@media (max-width: 600px) {
+  .answer-main { font-size: 19px; padding: 14px; }
+  .step-content { font-size: 14px; }
+}
