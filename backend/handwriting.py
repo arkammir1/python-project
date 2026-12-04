@@ -66,6 +66,41 @@ def extract_latex(response):
     return latex
 
 
+def provider_error(exc):
+    """Classify Google errors without exposing raw provider payloads or secrets."""
+    try:
+        info = json.loads(exc.read(65536)).get("error", {})
+        status = str(info.get("status", ""))
+        message = str(info.get("message", "")).lower()
+        reasons = {str(d.get("reason", "")) for d in info.get("details", [])
+                   if isinstance(d, dict)}
+    except (ValueError, OSError, TypeError, AttributeError):
+        status, message, reasons = "", "", set()
+    if "API_KEY_INVALID" in reasons or "api key not valid" in message or "invalid api key" in message:
+        return 503, "Gemini reports API_KEY_INVALID. Replace the Render key with the actual Google AI Studio key, without quotes."
+    if "API_KEY_SERVICE_BLOCKED" in reasons or "API_KEY_EXPIRED" in reasons or "API_KEY_REVOKED" in reasons:
+        return 503, "Gemini reports that the API key is blocked, expired or revoked. Check Google AI Studio."
+    if status == "FAILED_PRECONDITION":
+        if "location" in message or "region" in message or "country" in message:
+            return 503, "Gemini reports that the backend location is not supported for this API."
+        if "billing" in message or "free tier" in message:
+            return 503, "Gemini reports a project billing or free-tier eligibility restriction. Check Google AI Studio; do not enable billing unless intended."
+        return 503, "Gemini reports FAILED_PRECONDITION. Check project eligibility in Google AI Studio."
+    if exc.code == 429:
+        return 429, "Gemini quota reached. Check Google AI Studio usage."
+    if exc.code in (401, 403):
+        return 503, "Gemini denied API key or project access. Check Google AI Studio key restrictions."
+    if exc.code == 404:
+        return 503, "Gemini model unavailable for this project. Check GEMINI_OCR_MODEL."
+    if exc.code == 400:
+        if "image" in message or "mime" in message or "decode" in message:
+            return 422, "Gemini rejected the image format or contents. Try a cropped JPEG photo."
+        if "temperature" in message or "generation" in message or "token" in message:
+            return 502, "Gemini rejected a generation parameter (HTTP 400)."
+        return 502, "Gemini rejected the request (HTTP 400 INVALID_ARGUMENT). Check API key and project access."
+    return 502, "Gemini recognition temporarily unavailable."
+
+
 def recognize(data, mime, key, model):
     prompt = (
         "Transcribe exactly one clearly visible mathematical expression from the image into LaTeX. "
@@ -77,8 +112,8 @@ def recognize(data, mime, key, model):
     )
     payload = {"contents": [{"parts": [
         {"text": prompt},
-        {"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode("ascii")}}
-    ]}], "generationConfig": {"temperature": 0, "maxOutputTokens": 4096}}
+        {"inlineData": {"mimeType": mime, "data": base64.b64encode(data).decode("ascii")}}
+    ]}]}
     req = URLRequest(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
         data=json.dumps(payload).encode("utf-8"),
@@ -89,16 +124,9 @@ def recognize(data, mime, key, model):
         with urlopen(req, timeout=30) as reply:
             response = json.load(reply)
     except HTTPError as exc:
-        logger.warning("Gemini recognition failed: HTTP %s, model=%s", exc.code, model)
-        if exc.code == 429:
-            raise HTTPException(429, "Recognition quota reached. Try again later.")
-        if exc.code in (401, 403):
-            raise HTTPException(503, "Gemini refused the API key or project access. Check the key and model permissions.")
-        if exc.code == 404:
-            raise HTTPException(503, "Gemini model not available for this project. Check GEMINI_OCR_MODEL.")
-        if exc.code == 400:
-            raise HTTPException(502, "Gemini rejected the recognition request (HTTP 400). Check the backend logs.")
-        raise HTTPException(502, "Recognition provider could not process the image.")
+        code, detail = provider_error(exc)
+        logger.warning("Gemini recognition failed: HTTP %s, model=%s, diagnosis=%s", exc.code, model, detail)
+        raise HTTPException(code, detail) from None
     except (URLError, TimeoutError, OSError, ValueError):
         raise HTTPException(502, "Recognition service unavailable. Try again later.")
     return extract_latex(response)
@@ -108,7 +136,7 @@ def recognize(data, mime, key, model):
 def recognition_status():
     model = os.getenv("GEMINI_OCR_MODEL", "gemini-3.5-flash-lite").strip()
     return {"configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
-            "model": model, "version": "0.4.1"}
+            "model": model, "version": "0.4.2"}
 
 
 @router.post("/api/recognize")
@@ -118,6 +146,8 @@ async def recognize_image(request: Request):
     if not key:
         logger.warning("Recognition request received without GEMINI_API_KEY")
         raise HTTPException(503, "GEMINI_API_KEY is missing on this backend. Add it in Render Environment.")
+    if key.startswith(("\"", "\x27")) or key.endswith(("\"", "\x27")) or any(c.isspace() for c in key):
+        raise HTTPException(503, "GEMINI_API_KEY contains quotes or spaces. Paste only the key value in Render.")
     if not re.fullmatch(r"[a-zA-Z0-9._-]+", model):
         raise HTTPException(503, "Invalid GEMINI_OCR_MODEL value in Render Environment.")
     body = bytearray()
