@@ -1,7 +1,10 @@
 import unittest
+import io
+import json
+from urllib.error import HTTPError
 from unittest.mock import patch
 from fastapi import HTTPException
-from backend.handwriting import extract_latex, image_type, recognize
+from backend.handwriting import extract_latex, image_type, recognize, provider_error
 
 
 def reply(value, finish="STOP"):
@@ -29,6 +32,15 @@ class HandwritingTests(unittest.TestCase):
             image_type(b"not an image")
         self.assertEqual(err.exception.status_code, 415)
 
+    def test_invalid_key_diagnostic(self):
+        payload = {"error": {"status": "INVALID_ARGUMENT",
+                             "details": [{"reason": "API_KEY_INVALID"}]}}
+        error = HTTPError("https://example.com", 400, "Bad Request", {},
+                          io.BytesIO(json.dumps(payload).encode()))
+        code, message = provider_error(error)
+        self.assertEqual(code, 503)
+        self.assertIn("API_KEY_INVALID", message)
+
     @patch("backend.handwriting.json.load")
     @patch("backend.handwriting.urlopen")
     def test_provider_request(self, mock_open, mock_load):
@@ -36,7 +48,7 @@ class HandwritingTests(unittest.TestCase):
         self.assertEqual(recognize(b"\xff\xd8\xff", "image/jpeg", "test-key", "gemini-3.8-flash"), "x^2")
         req = mock_open.call_args.args[0]
         self.assertTrue(req.full_url.endswith("/gemini-3.8-flash:generateContent"))
-        self.assertIn(b'"mime_type": "image/jpeg"', req.data)
+        self.assertIn(b'"mimeType": "image/jpeg"', req.data)
         self.assertEqual(req.get_header("X-goog-api-key"), "test-key")
 
 
