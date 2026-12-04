@@ -27,7 +27,12 @@ const equations = [
 const functionInput = document.getElementById("function-input");
 const mathInput = document.getElementById("math-input");
 const keyboardButton = document.getElementById("math-keyboard");
+const textKeyboard = document.getElementById("text-keyboard");
 let mathReady = false;
+let mathActive = false;
+let calculationCache = new Map();
+let graphLibrary = null;
+let activeCalculation = null;
 
 
 const operationArea = document.getElementById("operation-area");
@@ -91,11 +96,11 @@ setInterval(updateClock, 1000);
 // =========================================
 
 function getActiveExpression() {
-  return mathReady ? mathInput.getValue("latex").trim() : functionInput.value.trim();
+  return mathActive ? mathInput.getValue("latex").trim() : functionInput.value.trim();
 }
 
 function getInputFormat() {
-  if (mathReady) return "latex";
+  if (mathActive) return "latex";
   const value = getActiveExpression();
   return (value === recognizedLatex || /[\\{}]/.test(value)) ? "latex" : "text";
 }
@@ -127,10 +132,10 @@ function showOperations() {
   setStatus("Choose an operation.");
 }
 
-function focusEditor() { (mathReady ? mathInput : functionInput).focus(); }
+function focusEditor() { (mathActive ? mathInput : functionInput).focus(); }
 
 function resizeInput() {
-  if (mathReady) return;
+  if (mathActive) return;
   functionInput.style.height = "auto";
   functionInput.style.height = Math.min(functionInput.scrollHeight, 160) + "px";
 }
@@ -155,13 +160,60 @@ mathInput.addEventListener("keydown", event => {
     submitInput();
   }
 });
-keyboardButton.addEventListener("click", () => {
-  focusEditor();
-  if (window.mathVirtualKeyboard) {
-    if (window.mathVirtualKeyboard.visible) window.mathVirtualKeyboard.hide();
-    else window.mathVirtualKeyboard.show();
+function showMathEditor(latex, focus = false) {
+  if (!mathReady) return false;
+  mathInput.setValue(latex);
+  mathActive = true;
+  functionInput.hidden = true;
+  mathInput.hidden = false;
+  textKeyboard.hidden = false;
+  keyboardButton.setAttribute("aria-pressed", "true");
+  updateInputState();
+  if (focus) {
+    mathInput.focus();
+    if (window.mathVirtualKeyboard) window.mathVirtualKeyboard.show();
   }
+  return true;
+}
+
+function showTextEditor() {
+  if (mathActive) {
+    const latex = mathInput.getValue("latex").trim();
+    recognizedLatex = latex;
+    functionInput.value = latex;
+  }
+  if (window.mathVirtualKeyboard) window.mathVirtualKeyboard.hide();
+  mathActive = false;
+  mathInput.hidden = true;
+  functionInput.hidden = false;
+  textKeyboard.hidden = true;
+  keyboardButton.setAttribute("aria-pressed", "false");
+  resizeInput();
+  updateInputState();
+  functionInput.focus();
+}
+
+keyboardButton.addEventListener("click", () => {
+  if (!mathReady) {
+    setStatus("Math keyboard is loading. You can type in the regular input meanwhile.");
+    functionInput.focus();
+    return;
+  }
+  if (mathActive) {
+    mathInput.focus();
+    if (window.mathVirtualKeyboard) window.mathVirtualKeyboard.show();
+    return;
+  }
+  const text = functionInput.value.trim();
+  // Preserve the original text rather than silently guessing its meaning.
+  if (text && getInputFormat() === "text") {
+    setStatus("Use the regular field for this expression, or clear it to start using the math keyboard.");
+    functionInput.focus();
+    return;
+  }
+  showMathEditor(text, true);
 });
+textKeyboard.addEventListener("click", showTextEditor);
 
 functionInput.addEventListener("input", () => {
   if (getActiveExpression() !== recognizedLatex) recognizedLatex = null;
@@ -339,7 +391,7 @@ async function recognizeImage() {
     }
     recognizedLatex = data.latex.trim();
     functionInput.value = recognizedLatex;
-    if (mathReady) mathInput.setValue(recognizedLatex);
+    if (mathReady) showMathEditor(recognizedLatex);
     imageRecognized = true;
     resizeInput();
     resultPanel.hidden = true;
@@ -545,6 +597,20 @@ async function renderGraph(graph) {
 // CALCULATE
 // =========================================
 
+function loadPlotly() {
+  if (window.Plotly) return Promise.resolve();
+  if (!graphLibrary) {
+    graphLibrary = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://cdn.plot.ly/plotly-2.35.2.min.js";
+      script.onload = resolve;
+      script.onerror = () => { script.remove(); graphLibrary = null; reject(new Error("Graph library failed to load. Try again.")); };
+      document.head.appendChild(script);
+    });
+  }
+  return graphLibrary;
+}
+
 async function calculate(operationName) {
   const expression = getActiveExpression();
 
@@ -587,16 +653,24 @@ async function calculate(operationName) {
     upper: upper
   };
 
+  const controller = new AbortController();
+  activeCalculation = controller;
+  const timeout = setTimeout(() => controller.abort(), 120000);
+  const slowNotice = setTimeout(() => setStatus("Still working. The server may be waking up, or the expression may need more computation."), 4000);
+  const key = JSON.stringify(payload);
   try {
-    const response = await fetch(`${API_URL}/analyze`, {
+    let data = calculationCache.get(key);
+    if (!data) {
+      const response = await fetch(`${API_URL}/analyze`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
       },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal: controller.signal
     });
 
-    const data = await response.json();
+    data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
       throw new Error(
@@ -606,6 +680,12 @@ async function calculate(operationName) {
       );
     }
 
+      if (!Object.prototype.hasOwnProperty.call(data, "answer")) throw new Error("The server is not ready. Try again.");
+      if (calculationCache.size >= 30) calculationCache.delete(calculationCache.keys().next().value);
+      calculationCache.set(key, data);
+    }
+    if (controller.signal.aborted || expression !== getActiveExpression()) return;
+    clearTimeout(slowNotice);
     renderAnswer(data.answer, data);
     renderSteps(data.steps, data.step_latex || []);
     typeset(resultPanel);
@@ -613,7 +693,8 @@ async function calculate(operationName) {
     resultPanel.hidden = false;
 
     if (data.graph) {
-      await renderGraph(data.graph);
+      await loadPlotly();
+      if (!controller.signal.aborted && expression === getActiveExpression()) await renderGraph(data.graph);
     } else {
       if (plot.data && typeof Plotly !== "undefined") {
         Plotly.purge(plot);
@@ -633,10 +714,13 @@ async function calculate(operationName) {
     console.error("Calculation error:", error);
 
     setStatus(
-      error.message + " Please check your connection and try again."
+      error.name === "AbortError" ? "Calculation timed out. Try a simpler expression or try again." : error.message + " Please check your connection and try again."
     );
 
   } finally {
+    clearTimeout(timeout);
+    clearTimeout(slowNotice);
+    activeCalculation = null;
     isCalculating = false;
 
     operationButtons.forEach(button => {
@@ -770,11 +854,12 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
 resizeInput();
 updateInputState();
 customElements.whenDefined("math-field").then(() => {
-  const previous = functionInput.value.trim();
-  mathInput.setValue(previous);
   mathReady = true;
-  functionInput.hidden = true;
-  mathInput.hidden = false;
-  keyboardButton.hidden = false;
-  updateInputState();
+  if (imageRecognized && recognizedLatex && functionInput.value.trim() === recognizedLatex && document.activeElement !== functionInput) {
+    showMathEditor(recognizedLatex);
+  }
 }).catch(() => {});
+
+// A single health request on opening the app starts waking the free server
+// while the user is entering a function. No recurring keep-alive polling.
+fetch(API_URL + "/health", {cache: "no-store"}).catch(() => {});
