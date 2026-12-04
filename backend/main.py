@@ -1,5 +1,7 @@
 
 import re
+from functools import lru_cache
+from time import perf_counter
 
 import numpy as np
 import sympy as sp
@@ -25,7 +27,7 @@ if __package__:
 else:
     from handwriting import router as handwriting_router
 
-app = FastAPI(title="Python Math Engine API", version="0.5.1")
+app = FastAPI(title="Python Math Engine API", version="0.5.2")
 app.include_router(handwriting_router)
 
 app.add_middleware(
@@ -164,6 +166,7 @@ def normalize_latex(raw: str) -> str:
     return re.sub(pattern, lambda m: m.group(1) + r"\left(" + m.group(2) + r"\right)", raw)
 
 
+@lru_cache(maxsize=64)
 def parse_latex_function(raw: str):
     """Convert MathLive LaTeX input into a SymPy expression."""
 
@@ -215,6 +218,7 @@ def health():
 
 @app.post("/api/analyze")
 def analyze(payload: AnalysisRequest):
+    started = perf_counter()
     try:
         input_format = payload.input_format.lower()
 
@@ -231,7 +235,7 @@ def analyze(payload: AnalysisRequest):
         result = {"expression_latex": sp.latex(expr)}
 
         if op == "differentiate":
-            derivative = simplify(diff(expr, x))
+            derivative = diff(expr, x)
 
             result["answer"] = fmt(derivative)
             result["answer_latex"] = sp.latex(derivative)
@@ -369,7 +373,7 @@ def analyze(payload: AnalysisRequest):
             result["answer"] = "Graph data generated."
             result["graph"] = {
                 "x": xs.tolist(),
-                "y": ys.tolist(),
+                "y": [float(y) if np.isfinite(y) else None for y in ys],
             }
             result["step_latex"] = [r"f(x)=" + sp.latex(expr), None]
             result["steps"] = [
@@ -380,6 +384,7 @@ def analyze(payload: AnalysisRequest):
         else:
             raise ValueError("Choose a supported operation.")
 
+        result["compute_ms"] = round((perf_counter() - started) * 1000, 1)
         return result
 
     except ValueError as exc:
