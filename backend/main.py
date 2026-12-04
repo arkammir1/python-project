@@ -25,7 +25,7 @@ if __package__:
 else:
     from handwriting import router as handwriting_router
 
-app = FastAPI(title="Python Math Engine API", version="0.4.0")
+app = FastAPI(title="Python Math Engine API", version="0.5.1")
 app.include_router(handwriting_router)
 
 app.add_middleware(
@@ -48,6 +48,9 @@ SAFE_LOCALS = {
     "sin": sp.sin,
     "cos": sp.cos,
     "tan": sp.tan,
+    "sec": sp.sec,
+    "csc": sp.csc,
+    "cot": sp.cot,
     "sqrt": sp.sqrt,
     "log": sp.log,
     "ln": sp.log,
@@ -84,14 +87,14 @@ def normalize_expression(raw: str) -> str:
     )
 
     expression = re.sub(
-        r"\b(sin|cos|tan|sqrt|log|ln|exp|abs)\b",
+        r"\b(sin|cos|tan|sec|csc|cot|sqrt|log|ln|exp|abs)\b",
         lambda match: match.group(1).lower(),
         expression,
         flags=re.IGNORECASE,
     )
 
     shorthand_pattern = (
-        r"\b(sin|cos|tan|sqrt|log|ln|exp)"
+        r"\b(sin|cos|tan|sec|csc|cot|sqrt|log|ln|exp)"
         r"\s*"
         r"([+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)\s*)?"
         r"x\b"
@@ -148,6 +151,19 @@ def parse_text_function(raw: str):
         )
 
 
+def normalize_latex(raw: str) -> str:
+    # Make the argument boundary explicit for simple unparenthesized trig
+    # terms, especially when another factor follows an explicit product.
+    # Leave compound or already grouped arguments to the existing parser.
+    pattern = (
+        r"(\\(?:sin|cos|tan|sec|csc|cot)(?![A-Za-z])"
+        r"(?:\s*\^\s*(?:\{[+-]?\d+\}|\d))?)"
+        r"\s*([a-zA-Z])"
+        r"(?=\s*(?:$|[+\-*/=,)}]|\\(?:cdot|times|div|right)\b))"
+    )
+    return re.sub(pattern, lambda m: m.group(1) + r"\left(" + m.group(2) + r"\right)", raw)
+
+
 def parse_latex_function(raw: str):
     """Convert MathLive LaTeX input into a SymPy expression."""
 
@@ -157,7 +173,7 @@ def parse_latex_function(raw: str):
         )
 
     try:
-        expr = latex2sympy(raw.strip())
+        expr = latex2sympy(normalize_latex(raw.strip()))
 
         if not isinstance(expr, sp.Expr):
             raise ValueError(
@@ -212,12 +228,14 @@ def analyze(payload: AnalysisRequest):
             raise ValueError("Unsupported input format.")
 
         op = payload.operation.lower()
-        result = {}
+        result = {"expression_latex": sp.latex(expr)}
 
         if op == "differentiate":
             derivative = simplify(diff(expr, x))
 
             result["answer"] = fmt(derivative)
+            result["answer_latex"] = sp.latex(derivative)
+            result["step_latex"] = [r"f(x)=" + sp.latex(expr), None, r"f\prime(x)=" + sp.latex(derivative)]
             result["steps"] = [
                 f"Original function: f(x) = {expr}",
                 "Differentiate with respect to x.",
@@ -228,6 +246,8 @@ def analyze(payload: AnalysisRequest):
             integral = integrate(expr, x)
 
             result["answer"] = fmt(integral) + " + C"
+            result["answer_latex"] = sp.latex(integral) + " + C"
+            result["step_latex"] = [r"f(x)=" + sp.latex(expr), None, r"\int f(x)\,dx=" + sp.latex(integral) + " + C"]
             result["steps"] = [
                 f"Original function: f(x) = {expr}",
                 "Integrate with respect to x.",
@@ -257,6 +277,8 @@ def analyze(payload: AnalysisRequest):
                             "x": fmt(point),
                             "y": fmt(simplify(expr.subs(x, point))),
                             "type": kind,
+                            "x_latex": sp.latex(point),
+                            "y_latex": sp.latex(simplify(expr.subs(x, point))),
                         })
 
             result["answer"] = (
@@ -264,6 +286,7 @@ def analyze(payload: AnalysisRequest):
                 else "No finite critical points could be determined symbolically."
             )
 
+            result["step_latex"] = [r"f\prime(x)=" + sp.latex(derivative), r"f\prime\prime(x)=" + sp.latex(second), None]
             result["steps"] = [
                 f"f'(x) = {derivative}",
                 f"f''(x) = {second}",
@@ -280,6 +303,7 @@ def analyze(payload: AnalysisRequest):
             except Exception:
                 pass
 
+            result["answer_fields_latex"] = {"domain": sp.latex(domain)}
             result["answer"] = {
                 "domain": fmt(domain),
                 "continuity": "Continuous on its domain (where defined).",
@@ -291,9 +315,9 @@ def analyze(payload: AnalysisRequest):
             ]
 
             try:
-                result["answer"]["range"] = fmt(
-                    sp.calculus.util.function_range(expr, x, domain)
-                )
+                range_value = sp.calculus.util.function_range(expr, x, domain)
+                result["answer"]["range"] = fmt(range_value)
+                result["answer_fields_latex"]["range"] = sp.latex(range_value)
             except Exception:
                 result["answer"]["range"] = "Could not determine symbolically."
 
@@ -302,6 +326,8 @@ def analyze(payload: AnalysisRequest):
                 points = singularities(expr, x, domain=S.Reals)
 
                 result["answer"] = fmt(points)
+                result["answer_latex"] = sp.latex(points)
+                result["step_latex"] = [None, sp.latex(points)]
                 result["steps"] = [
                     "Find points where the expression is singular or undefined.",
                     f"Candidate discontinuities: {points}",
@@ -345,6 +371,7 @@ def analyze(payload: AnalysisRequest):
                 "x": xs.tolist(),
                 "y": ys.tolist(),
             }
+            result["step_latex"] = [r"f(x)=" + sp.latex(expr), None]
             result["steps"] = [
                 f"Plot f(x) = {expr}",
                 f"Interval: [{lo}, {hi}]",
