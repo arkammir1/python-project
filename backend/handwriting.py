@@ -1,6 +1,7 @@
 """Optional image-to-LaTeX recognition; no model weights on the web server."""
 import base64
 import json
+import logging
 import os
 import re
 import threading
@@ -12,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 MAX_BYTES = 4 * 1024 * 1024
 _lock = threading.Lock()
 _day = None
@@ -76,7 +78,7 @@ def recognize(data, mime, key, model):
     payload = {"contents": [{"parts": [
         {"text": prompt},
         {"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode("ascii")}}
-    ]}], "generationConfig": {"temperature": 0, "maxOutputTokens": 2048}}
+    ]}], "generationConfig": {"temperature": 0, "maxOutputTokens": 4096}}
     req = URLRequest(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
         data=json.dumps(payload).encode("utf-8"),
@@ -87,22 +89,37 @@ def recognize(data, mime, key, model):
         with urlopen(req, timeout=30) as reply:
             response = json.load(reply)
     except HTTPError as exc:
+        logger.warning("Gemini recognition failed: HTTP %s, model=%s", exc.code, model)
         if exc.code == 429:
             raise HTTPException(429, "Recognition quota reached. Try again later.")
-        if exc.code in (401, 403, 404):
-            raise HTTPException(503, "Recognition service needs configuration.")
+        if exc.code in (401, 403):
+            raise HTTPException(503, "Gemini refused the API key or project access. Check the key and model permissions.")
+        if exc.code == 404:
+            raise HTTPException(503, "Gemini model not available for this project. Check GEMINI_OCR_MODEL.")
+        if exc.code == 400:
+            raise HTTPException(502, "Gemini rejected the recognition request (HTTP 400). Check the backend logs.")
         raise HTTPException(502, "Recognition provider could not process the image.")
     except (URLError, TimeoutError, OSError, ValueError):
         raise HTTPException(502, "Recognition service unavailable. Try again later.")
     return extract_latex(response)
 
 
+@router.get("/api/recognize/status")
+def recognition_status():
+    model = os.getenv("GEMINI_OCR_MODEL", "gemini-3.5-flash-lite").strip()
+    return {"configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+            "model": model, "version": "0.4.1"}
+
+
 @router.post("/api/recognize")
 async def recognize_image(request: Request):
     key = os.getenv("GEMINI_API_KEY", "").strip()
-    model = os.getenv("GEMINI_OCR_MODEL", "gemini-3.8-flash").strip()
-    if not key or not re.fullmatch(r"[a-zA-Z0-9._-]+", model):
-        raise HTTPException(503, "Handwriting recognition is not configured yet.")
+    model = os.getenv("GEMINI_OCR_MODEL", "gemini-3.5-flash-lite").strip()
+    if not key:
+        logger.warning("Recognition request received without GEMINI_API_KEY")
+        raise HTTPException(503, "GEMINI_API_KEY is missing on this backend. Add it in Render Environment.")
+    if not re.fullmatch(r"[a-zA-Z0-9._-]+", model):
+        raise HTTPException(503, "Invalid GEMINI_OCR_MODEL value in Render Environment.")
     body = bytearray()
     async for chunk in request.stream():
         if len(body) + len(chunk) > MAX_BYTES:
