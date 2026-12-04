@@ -1,5 +1,5 @@
 
-const API_URL = "https://python-math-engine-api.onrender.com/api";
+const API_URL = "https://python-project-wcyc.onrender.com/api";
 
 // =========================================
 // DAILY MATHEMATICS AND PHYSICS EQUATIONS
