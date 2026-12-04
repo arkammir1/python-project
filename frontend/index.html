@@ -14,10 +14,13 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=050">
+  <link rel="stylesheet" href="style.css?v=051">
 
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
-  <script defer src="app.js?v=050"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathlive"></script>
+  <script defer src="app.js?v=051"></script>
 </head>
 
 <body>
@@ -54,6 +57,7 @@
           </div>
           <p id="image-status" role="status" aria-live="polite">Image attached</p>
         </div>
+        <math-field id="math-input" math-virtual-keyboard-policy="manual" aria-label="Enter a mathematical expression" hidden> </math-field>
         <textarea id="function-input" rows="1" placeholder="Enter an equation" autocomplete="off"
           spellcheck="false" aria-label="Enter a mathematical expression"></textarea>
         <div class="input-actions">
@@ -75,6 +79,7 @@
             </div>
           </div>
           <div class="composer-right">
+            <button id="math-keyboard" class="icon-button" type="button" aria-label="Mathematical keyboard" title="Mathematical keyboard" hidden>ƒx</button>
             <button id="clear-input" class="clear-button" type="button" aria-label="Clear input" hidden>Clear</button>
             <button id="submit-input" class="send-button" type="button" aria-label="Submit expression">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-7 7 7-7 7 7"/></svg>

@@ -25,6 +25,9 @@ const equations = [
 // =========================================
 
 const functionInput = document.getElementById("function-input");
+const mathInput = document.getElementById("math-input");
+const keyboardButton = document.getElementById("math-keyboard");
+let mathReady = false;
 
 
 const operationArea = document.getElementById("operation-area");
@@ -88,10 +91,11 @@ setInterval(updateClock, 1000);
 // =========================================
 
 function getActiveExpression() {
-  return functionInput.value.trim();
+  return mathReady ? mathInput.getValue("latex").trim() : functionInput.value.trim();
 }
 
 function getInputFormat() {
+  if (mathReady) return "latex";
   const value = getActiveExpression();
   return (value === recognizedLatex || /[\\{}]/.test(value)) ? "latex" : "text";
 }
@@ -115,7 +119,7 @@ function updateInputState() {
 function showOperations() {
   if (!getActiveExpression()) {
     setStatus("Enter an equation first.");
-    functionInput.focus();
+    focusEditor();
     return;
   }
   operationArea.hidden = false;
@@ -123,7 +127,10 @@ function showOperations() {
   setStatus("Choose an operation.");
 }
 
+function focusEditor() { (mathReady ? mathInput : functionInput).focus(); }
+
 function resizeInput() {
+  if (mathReady) return;
   functionInput.style.height = "auto";
   functionInput.style.height = Math.min(functionInput.scrollHeight, 160) + "px";
 }
@@ -136,6 +143,25 @@ function submitInput() {
     showOperations();
   }
 }
+
+mathInput.addEventListener("input", () => {
+  updateInputState();
+  resultPanel.hidden = true;
+  setStatus("");
+});
+mathInput.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    submitInput();
+  }
+});
+keyboardButton.addEventListener("click", () => {
+  focusEditor();
+  if (window.mathVirtualKeyboard) {
+    if (window.mathVirtualKeyboard.visible) window.mathVirtualKeyboard.hide();
+    else window.mathVirtualKeyboard.show();
+  }
+});
 
 functionInput.addEventListener("input", () => {
   if (getActiveExpression() !== recognizedLatex) recognizedLatex = null;
@@ -156,13 +182,14 @@ solveButton.addEventListener("click", submitInput);
 
 clearButton.addEventListener("click", () => {
   functionInput.value = "";
+  if (mathReady) mathInput.setValue("");
   recognizedLatex = null;
   clearImage();
   resizeInput();
   updateInputState();
   resultPanel.hidden = true;
   setStatus("");
-  functionInput.focus();
+  focusEditor();
 });
 
 // Attachment menu
@@ -312,6 +339,7 @@ async function recognizeImage() {
     }
     recognizedLatex = data.latex.trim();
     functionInput.value = recognizedLatex;
+    if (mathReady) mathInput.setValue(recognizedLatex);
     imageRecognized = true;
     resizeInput();
     resultPanel.hidden = true;
@@ -352,7 +380,17 @@ function escapeHtml(value) {
 // DISPLAY ANSWER — IMPROVED RESULTS UI
 // =========================================
 
-function renderAnswer(value) {
+function typeset(target) {
+  if (!window.katex) return;
+  target.querySelectorAll("[data-latex]").forEach(node => {
+    try { window.katex.render(node.dataset.latex, node, {throwOnError: true, trust: false, displayMode: false}); }
+    catch (_) { /* preserve readable fallback */ }
+  });
+}
+function mathMarkup(latex, fallback) {
+  return latex ? '<span class="rendered-math" data-latex="' + escapeHtml(latex) + '">' + escapeHtml(fallback) + '</span>' : escapeHtml(fallback);
+}
+function renderAnswer(value, data = {}) {
   const target = document.getElementById("answer");
 
   if (Array.isArray(value)) {
@@ -375,12 +413,12 @@ function renderAnswer(value) {
 
             <div class="answer-coordinate">
               <span>x</span>
-              <strong>${escapeHtml(point.x)}</strong>
+              <strong>${mathMarkup(point.x_latex, point.x)}</strong>
             </div>
 
             <div class="answer-coordinate">
               <span>f(x)</span>
-              <strong>${escapeHtml(point.y)}</strong>
+              <strong>${mathMarkup(point.y_latex, point.y)}</strong>
             </div>
 
             <div class="answer-classification">
@@ -404,7 +442,7 @@ function renderAnswer(value) {
             </div>
 
             <div class="answer-value">
-              ${escapeHtml(val)}
+              ${mathMarkup(data.answer_fields_latex?.[key], val)}
             </div>
           </div>
         `).join("")}
@@ -416,7 +454,7 @@ function renderAnswer(value) {
 
   target.innerHTML = `
     <div class="answer-main">
-      ${escapeHtml(value)}
+      ${mathMarkup(data.answer_latex, value)}
     </div>
   `;
 }
@@ -425,13 +463,13 @@ function renderAnswer(value) {
 // RENDER SOLUTION STEPS
 // =========================================
 
-function renderSteps(steps) {
+function renderSteps(steps, latex = []) {
   const target = document.getElementById("steps");
 
   target.innerHTML = (steps || []).map((step, index) => `
     <div class="solution-step">
       <div class="step-number">${index + 1}</div>
-      <div class="step-content">${escapeHtml(step)}</div>
+      <div class="step-content">${mathMarkup(latex[index], step)}</div>
     </div>
   `).join("");
 }
@@ -568,8 +606,9 @@ async function calculate(operationName) {
       );
     }
 
-    renderAnswer(data.answer);
-    renderSteps(data.steps);
+    renderAnswer(data.answer, data);
+    renderSteps(data.steps, data.step_latex || []);
+    typeset(resultPanel);
 
     resultPanel.hidden = false;
 
@@ -652,7 +691,7 @@ document.getElementById("new-calculation").addEventListener("click", () => {
   resultPanel.hidden = true;
   setStatus("Enter another equation.");
 
-  functionInput.focus();
+  focusEditor();
 });
 
 // =========================================
@@ -730,3 +769,12 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
 
 resizeInput();
 updateInputState();
+customElements.whenDefined("math-field").then(() => {
+  const previous = functionInput.value.trim();
+  mathInput.setValue(previous);
+  mathReady = true;
+  functionInput.hidden = true;
+  mathInput.hidden = false;
+  keyboardButton.hidden = false;
+  updateInputState();
+}).catch(() => {});
