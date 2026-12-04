@@ -364,15 +364,17 @@ recognizeButton.addEventListener("click", async () => {
   const timeout = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, 60000);
+  }, 120000);
   recognizeButton.disabled = true;
   recognizeButton.textContent = "Recognizing...";
   imageStatus.textContent = "Reading the handwritten mathematics...";
   setStatus("");
 
   try {
+    imageStatus.textContent = "Preparing image...";
     const image = await prepareRecognitionImage(file);
     if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
+    imageStatus.textContent = "Connecting to recognition server...";
     const response = await fetch(API_URL + "/recognize", {
       method: "POST",
       headers: {"Content-Type": "image/jpeg"},
@@ -391,7 +393,10 @@ recognizeButton.addEventListener("click", async () => {
       return;
     }
     switchMode("math");
+    await customElements.whenDefined("math-field");
+    if (controller.signal.aborted || selectedImage !== file) return;
     mathInput.setValue(data.latex);
+    if (!getActiveExpression()) throw new Error("Math Editor could not load the recognized expression: " + data.latex);
     resultPanel.hidden = true;
     graphRange.hidden = true;
     updateInputState();
@@ -402,6 +407,7 @@ recognizeButton.addEventListener("click", async () => {
     imageStatus.textContent = timedOut ? "Recognition timed out. Try again."
       : error.name === "AbortError" ? "Recognition canceled."
       : error.message || "Could not recognize this image.";
+    setStatus(imageStatus.textContent);
   } finally {
     clearTimeout(timeout);
     if (recognitionController === controller) {
