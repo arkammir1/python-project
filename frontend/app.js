@@ -24,11 +24,8 @@ const equations = [
 // ELEMENTS
 // =========================================
 
-const mathInput = document.getElementById("math-input");
 const functionInput = document.getElementById("function-input");
 
-const mathModeButton = document.getElementById("math-mode");
-const textModeButton = document.getElementById("text-mode");
 
 const operationArea = document.getElementById("operation-area");
 const operationButtons = document.querySelectorAll(".operation-button");
@@ -46,22 +43,14 @@ const imageInput = document.getElementById("image-input");
 const imagePreview = document.getElementById("image-preview");
 const previewImage = document.getElementById("preview-image");
 
-let activeMode = "math";
+let recognizedLatex = null;
+let imageRecognized = false;
 let selectedImage = null;
 let recognitionController = null;
-const recognizeButton = document.getElementById("recognize-image");
 const imageStatus = document.getElementById("image-status");
 let currentObjectUrl = null;
 let isCalculating = false;
 let resizeTimeout = null;
-
-// =========================================
-// MATHLIVE SETUP
-// =========================================
-
-if (mathInput) {
-  mathInput.mathVirtualKeyboardPolicy = "auto";
-}
 
 // =========================================
 // CLOCK
@@ -95,126 +84,61 @@ showDailyEquation();
 setInterval(updateClock, 1000);
 
 // =========================================
-// INPUT MODE
+// SIMPLE COMPOSER
 // =========================================
 
 function getActiveExpression() {
-  if (activeMode === "math") {
-    return mathInput.getValue("latex").trim();
-  }
-
   return functionInput.value.trim();
 }
 
 function getInputFormat() {
-  return activeMode === "math" ? "latex" : "text";
+  const value = getActiveExpression();
+  return (value === recognizedLatex || /[\\{}]/.test(value)) ? "latex" : "text";
 }
-
-function switchMode(mode) {
-  activeMode = mode;
-
-  const isMath = mode === "math";
-
-  mathInput.hidden = !isMath;
-  functionInput.hidden = isMath;
-
-  mathModeButton.classList.toggle("active", isMath);
-  textModeButton.classList.toggle("active", !isMath);
-
-  mathModeButton.setAttribute("aria-pressed", String(isMath));
-  textModeButton.setAttribute("aria-pressed", String(!isMath));
-
-  updateInputState();
-
-  if (isMath) {
-    mathInput.focus();
-  } else {
-    functionInput.focus();
-  }
-
-  resultPanel.hidden = true;
-  setStatus("");
-}
-
-mathModeButton.addEventListener("click", () => {
-  switchMode("math");
-});
-
-textModeButton.addEventListener("click", () => {
-  switchMode("text");
-});
-
-// =========================================
-// STATUS
-// =========================================
 
 function setStatus(message) {
   status.textContent = message;
 }
 
-// =========================================
-// INPUT STATE
-// =========================================
-
 function updateInputState() {
-  const hasText = getActiveExpression().length > 0;
-
-  operationArea.hidden = !hasText;
+  const hasText = Boolean(getActiveExpression());
+  const pendingImage = Boolean(selectedImage && !imageRecognized);
+  const busy = Boolean(recognitionController);
+  operationArea.hidden = !hasText || pendingImage || busy;
   clearButton.hidden = !hasText;
-
-  if (!hasText) {
-    graphRange.hidden = true;
-  }
+  solveButton.disabled = busy || (!hasText && !pendingImage);
+  solveButton.setAttribute("aria-label", pendingImage ? "Recognize attached expression" : "Show operations");
+  solveButton.setAttribute("aria-busy", String(busy));
+  if (!hasText || pendingImage) graphRange.hidden = true;
 }
 
 function showOperations() {
   if (!getActiveExpression()) {
     setStatus("Enter an equation first.");
-
-    if (activeMode === "math") {
-      mathInput.focus();
-    } else {
-      functionInput.focus();
-    }
-
+    functionInput.focus();
     return;
   }
-
   operationArea.hidden = false;
-
-  operationArea.scrollIntoView({
-    behavior: "smooth",
-    block: "nearest"
-  });
-
+  operationArea.scrollIntoView({behavior: "smooth", block: "nearest"});
   setStatus("Choose an operation.");
 }
 
-// =========================================
-// INPUT EVENTS
-// =========================================
-
-mathInput.addEventListener("input", () => {
-  updateInputState();
-  resultPanel.hidden = true;
-  setStatus("");
-});
-
-mathInput.addEventListener("keydown", event => {
-  if (event.key === "Enter") {
-    event.preventDefault();
-    showOperations();
-  }
-});
-
 function resizeInput() {
   functionInput.style.height = "auto";
+  functionInput.style.height = Math.min(functionInput.scrollHeight, 160) + "px";
+}
 
-  functionInput.style.height =
-    Math.min(functionInput.scrollHeight, 160) + "px";
+function submitInput() {
+  if (recognitionController) return;
+  if (selectedImage && !imageRecognized) {
+    recognizeImage();
+  } else {
+    showOperations();
+  }
 }
 
 functionInput.addEventListener("input", () => {
+  if (getActiveExpression() !== recognizedLatex) recognizedLatex = null;
   updateInputState();
   resizeInput();
   resultPanel.hidden = true;
@@ -222,102 +146,98 @@ functionInput.addEventListener("input", () => {
 });
 
 functionInput.addEventListener("keydown", event => {
-  if (event.key === "Enter" && !event.shiftKey) {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
-    showOperations();
+    submitInput();
   }
 });
 
-solveButton.addEventListener("click", showOperations);
-
-// =========================================
-// CLEAR INPUT
-// =========================================
+solveButton.addEventListener("click", submitInput);
 
 clearButton.addEventListener("click", () => {
-  mathInput.setValue("");
   functionInput.value = "";
-
+  recognizedLatex = null;
+  clearImage();
   resizeInput();
   updateInputState();
-  clearImage();
-
   resultPanel.hidden = true;
   setStatus("");
+  functionInput.focus();
+});
 
-  if (activeMode === "math") {
-    mathInput.focus();
-  } else {
-    functionInput.focus();
+// Attachment menu
+const attachmentTrigger = document.getElementById("attachment-trigger");
+const attachmentMenu = document.getElementById("attachment-menu");
+
+function setAttachmentMenu(open) {
+  attachmentMenu.hidden = !open;
+  attachmentTrigger.setAttribute("aria-expanded", String(open));
+}
+
+attachmentTrigger.addEventListener("click", () => setAttachmentMenu(attachmentMenu.hidden));
+document.addEventListener("click", event => {
+  if (!attachmentMenu.contains(event.target) && !attachmentTrigger.contains(event.target)) {
+    setAttachmentMenu(false);
+  }
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !attachmentMenu.hidden) {
+    setAttachmentMenu(false);
+    attachmentTrigger.focus();
   }
 });
 
-// =========================================
-// IMAGE CAPTURE AND UPLOAD
-// =========================================
-
 document.getElementById("camera-trigger").addEventListener("click", () => {
+  setAttachmentMenu(false);
   cameraInput.click();
 });
-
 document.getElementById("upload-trigger").addEventListener("click", () => {
+  setAttachmentMenu(false);
   imageInput.click();
 });
-
 cameraInput.addEventListener("change", handleImageSelection);
 imageInput.addEventListener("change", handleImageSelection);
 
 function handleImageSelection(event) {
   const file = event.target.files[0];
-
+  event.target.value = "";
   if (!file) return;
-
-  if (!file.type.startsWith("image/")) {
+  if (!file.type.startsWith("image/") && !/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name)) {
     setStatus("Please select an image file.");
-    event.target.value = "";
     return;
   }
-
   if (file.size > 10 * 1024 * 1024) {
     setStatus("Please select an image smaller than 10 MB.");
-    event.target.value = "";
     return;
   }
-
   clearImage();
-
   selectedImage = file;
   currentObjectUrl = URL.createObjectURL(file);
-
   previewImage.src = currentObjectUrl;
   imagePreview.hidden = false;
-
-  imageStatus.textContent = "Image attached. Crop to a single expression for best results.";
-  recognizeButton.disabled = false;
-  setStatus("Select Recognize equation to convert the image into editable mathematics.");
-
-  event.target.value = "";
+  imageStatus.textContent = "Photo attached. Tap the arrow to recognize.";
+  resultPanel.hidden = true;
+  setStatus("");
+  updateInputState();
 }
 
 function clearImage() {
   if (recognitionController) recognitionController.abort();
   recognitionController = null;
-  recognizeButton.disabled = false;
-  recognizeButton.textContent = "Recognize equation";
   selectedImage = null;
-
+  imageRecognized = false;
   if (currentObjectUrl) {
     URL.revokeObjectURL(currentObjectUrl);
     currentObjectUrl = null;
   }
-
   previewImage.removeAttribute("src");
   imagePreview.hidden = true;
+  updateInputState();
 }
 
 document.getElementById("remove-image").addEventListener("click", () => {
   clearImage();
-  setStatus("Image removed.");
+  setStatus("");
 });
 
 // Decode and downsize on-device to reduce upload size and remove photo metadata.
@@ -351,12 +271,11 @@ async function prepareRecognitionImage(file) {
   }
 }
 
-recognizeButton.addEventListener("click", async () => {
+async function recognizeImage() {
   if (!selectedImage || recognitionController) return;
   if (getActiveExpression() && !window.confirm("Replace the current equation with the recognized expression?")) return;
 
   const file = selectedImage;
-  const initialMode = activeMode;
   const initialExpression = getActiveExpression();
   const controller = new AbortController();
   recognitionController = controller;
@@ -365,8 +284,7 @@ recognizeButton.addEventListener("click", async () => {
     timedOut = true;
     controller.abort();
   }, 120000);
-  recognizeButton.disabled = true;
-  recognizeButton.textContent = "Recognizing...";
+  updateInputState();
   imageStatus.textContent = "Reading the handwritten mathematics...";
   setStatus("");
 
@@ -388,15 +306,14 @@ recognizeButton.addEventListener("click", async () => {
       throw new Error("No equation detected. Try a clearer photo.");
     }
     if (controller.signal.aborted || selectedImage !== file) return;
-    if (activeMode !== initialMode || getActiveExpression() !== initialExpression) {
-      imageStatus.textContent = "Your input changed. Select Recognize equation again to replace it.";
+    if (getActiveExpression() !== initialExpression) {
+      imageStatus.textContent = "Your input changed. Tap the arrow again to recognize.";
       return;
     }
-    switchMode("math");
-    await customElements.whenDefined("math-field");
-    if (controller.signal.aborted || selectedImage !== file) return;
-    mathInput.setValue(data.latex);
-    if (!getActiveExpression()) throw new Error("Math Editor could not load the recognized expression: " + data.latex);
+    recognizedLatex = data.latex.trim();
+    functionInput.value = recognizedLatex;
+    imageRecognized = true;
+    resizeInput();
     resultPanel.hidden = true;
     graphRange.hidden = true;
     updateInputState();
@@ -412,11 +329,10 @@ recognizeButton.addEventListener("click", async () => {
     clearTimeout(timeout);
     if (recognitionController === controller) {
       recognitionController = null;
-      recognizeButton.disabled = false;
-      recognizeButton.textContent = "Recognize equation";
+      updateInputState();
     }
   }
-});
+}
 
 // =========================================
 // SAFE HTML
@@ -599,7 +515,7 @@ async function calculate(operationName) {
     return;
   }
 
-  if (isCalculating) return;
+  if (isCalculating || recognitionController || (selectedImage && !imageRecognized)) return;
 
   const lower = Number(document.getElementById("lower").value);
   const upper = Number(document.getElementById("upper").value);
@@ -736,11 +652,7 @@ document.getElementById("new-calculation").addEventListener("click", () => {
   resultPanel.hidden = true;
   setStatus("Enter another equation.");
 
-  if (activeMode === "math") {
-    mathInput.focus();
-  } else {
-    functionInput.focus();
-  }
+  functionInput.focus();
 });
 
 // =========================================
@@ -816,5 +728,5 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
 // INITIAL STATE
 // =========================================
 
-switchMode("math");
+resizeInput();
 updateInputState();
