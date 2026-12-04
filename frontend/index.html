@@ -14,11 +14,10 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=050">
 
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/mathlive"></script>
-  <script defer src="app.js?v=043"></script>
+  <script defer src="app.js?v=050"></script>
 </head>
 
 <body>
@@ -47,93 +46,48 @@
 
     <section class="workspace">
 
-      <div class="input-box">
-
-        <div class="input-mode-switch">
-          <button
-            id="math-mode"
-            class="mode-button active"
-            type="button"
-            aria-pressed="true">
-            Math Editor
-          </button>
-
-          <button
-            id="text-mode"
-            class="mode-button"
-            type="button"
-            aria-pressed="false">
-            Text Input
-          </button>
+      <div class="input-box composer">
+        <div id="image-preview" class="image-preview" hidden>
+          <div class="attachment-thumb">
+            <img id="preview-image" alt="Selected handwritten expression">
+            <button id="remove-image" type="button" aria-label="Remove image">×</button>
+          </div>
+          <p id="image-status" role="status" aria-live="polite">Image attached</p>
         </div>
-
-        <math-field
-          id="math-input"
-          math-virtual-keyboard-policy="auto"
-          smart-fence
-          aria-label="Enter a mathematical expression">
-        </math-field>
-
-        <textarea
-          id="function-input"
-          rows="1"
-          placeholder="Enter an expression, e.g. sin(x) + x**2"
-          autocomplete="off"
-          spellcheck="false"
-          aria-label="Enter a mathematical expression"
-          hidden>
-        </textarea>
-
+        <textarea id="function-input" rows="1" placeholder="Enter an equation" autocomplete="off"
+          spellcheck="false" aria-label="Enter a mathematical expression"></textarea>
         <div class="input-actions">
           <div class="attachment-actions">
-            <button id="camera-trigger" class="icon-button" type="button"
-              aria-label="Capture handwritten equation" title="Take a photo">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/>
-                <circle cx="12" cy="13" r="3.5"/>
-              </svg>
+            <button id="attachment-trigger" class="icon-button plus-button" type="button"
+              aria-label="Add photos or files" title="Add photos or files" aria-expanded="false" aria-controls="attachment-menu">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
             </button>
-
-            <button id="upload-trigger" class="icon-button" type="button"
-              aria-label="Upload handwritten equation" title="Upload an image">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 16V4m-4 4 4-4 4 4"/>
-                <path d="M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/>
-              </svg>
+            <div id="attachment-menu" class="attachment-menu" hidden>
+              <button id="camera-trigger" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.5"/></svg>
+                Take photo
+              </button>
+              <button id="upload-trigger" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4"/><path d="M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/></svg>
+                Add photos or files
+              </button>
+              <p class="attachment-info">Images only. Photos are processed by Google Gemini for handwriting recognition. Crop out private information.</p>
+            </div>
+          </div>
+          <div class="composer-right">
+            <button id="clear-input" class="clear-button" type="button" aria-label="Clear input" hidden>Clear</button>
+            <button id="submit-input" class="send-button" type="button" aria-label="Submit expression">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-7 7 7-7 7 7"/></svg>
             </button>
           </div>
-
-          <button id="clear-input" class="clear-button" type="button"
-            aria-label="Clear input" hidden>
-            CLEAR
-          </button>
-
-          <button id="submit-input" class="send-button" type="button"
-            aria-label="Show operations">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 19V5m-7 7 7-7 7 7"/>
-            </svg>
-          </button>
         </div>
       </div>
-
-      <input id="camera-input" type="file" accept="image/*"
-        capture="environment" hidden>
+      <input id="camera-input" type="file" accept="image/*" capture="environment" hidden>
       <input id="image-input" type="file" accept="image/*" hidden>
-
-      <div id="image-preview" class="image-preview" hidden>
-        <img id="preview-image" alt="Selected handwritten equation">
-        <button id="remove-image" type="button"
-          aria-label="Remove image">×</button>
-        <p id="image-status" role="status" aria-live="polite">Image attached</p>
-        <p class="recognition-note">Recognition sends this image to Google Gemini. Crop out personal information.</p>
-        <button id="recognize-image" class="recognize-button" type="button">Recognize equation</button>
-      </div>
-
-      <p class="input-hint">
-        Enter mathematics, use the virtual keyboard, capture an image,
-        or upload a handwritten equation.
-      </p>
+      <details class="privacy-details">
+        <summary>Image privacy</summary>
+        <p>Handwriting recognition uses Google Gemini to process uploaded images. The Math Engine calculates results using SymPy. Upload only the mathematical expression, without personal information.</p>
+      </details>
 
       <div id="operation-area" class="operation-area" hidden>
         <p class="eyebrow">WHAT WOULD YOU LIKE TO DO?</p>
