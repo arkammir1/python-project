@@ -352,7 +352,7 @@ math-field {
   object-fit: contain;
 }
 
-.image-preview button {
+.image-preview #remove-image {
   position: absolute;
   top: 8px;
   right: 8px;
@@ -845,4 +845,27 @@ footer {
     padding: 8px;
     font-size: 9px;
   }
+}
+
+
+.image-preview .recognition-note {
+  line-height: 1.5;
+}
+
+.recognize-button {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 14px;
+  border: 1px solid #fff;
+  border-radius: 8px;
+  background: #fff;
+  color: #000;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.recognize-button:focus-visible {
+  outline: 2px solid #aaa;
+  outline-offset: 3px;
 }
