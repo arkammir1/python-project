@@ -14,13 +14,13 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=052">
+  <link rel="stylesheet" href="style.css?v=056">
 
   
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script async src="https://cdn.jsdelivr.net/npm/mathlive"></script>
-  <script defer src="app.js?v=055"></script>
+  <script defer src="app.js?v=056"></script>
 </head>
 
 <body>
@@ -139,6 +139,12 @@
         </div>
       </div>
 
+      <section id="startup-panel" class="startup-panel" hidden aria-label="Server connection">
+        <div class="startup-header"><span class="startup-indicator" aria-hidden="true"></span><span id="startup-label" role="status">Connecting to the math engine</span><span id="startup-clock" aria-label="Elapsed time">0 s</span></div>
+        <div id="startup-preview" class="startup-preview"></div>
+        <p id="startup-hint"></p>
+        <button id="startup-retry" type="button" hidden>Retry connection</button>
+      </section>
       <p id="status" class="status" aria-live="polite"></p>
     </section>
 
@@ -150,8 +156,8 @@
 
       <div id="answer" class="answer"></div>
 
-      <div class="steps-heading">STEP-BY-STEP SOLUTION</div>
-      <div id="steps" class="steps"></div>
+      <button id="steps-toggle" class="steps-toggle" type="button" aria-controls="steps" aria-expanded="false">Show detailed solution</button>
+      <div id="steps" class="steps" hidden></div>
 
       <div id="plot" class="plot"></div>
     </section>
