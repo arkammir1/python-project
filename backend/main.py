@@ -29,7 +29,7 @@ else:
     from handwriting import router as handwriting_router
     from solution_steps import detailed_solution
 
-app = FastAPI(title="Python Math Engine API", version="0.5.3")
+app = FastAPI(title="Python Math Engine API", version="0.5.4")
 app.include_router(handwriting_router)
 
 app.add_middleware(
@@ -71,6 +71,7 @@ class AnalysisRequest(BaseModel):
     input_format: str = "text"
     lower: float = -10
     upper: float = 10
+    include_steps: bool = True
 
 
 def normalize_expression(raw: str) -> str:
@@ -389,11 +390,16 @@ def analyze(payload: AnalysisRequest):
             raise ValueError("Choose a supported operation.")
 
         # An explanation failure must never discard a valid symbolic answer.
-        try:
-            detailed_solution(op, expr, x, result, payload.lower, payload.upper)
-        except Exception:
-            result["steps"].append("A more detailed rule breakdown is unavailable for this expression.")
-            result.setdefault("step_latex", [])
+        if payload.include_steps:
+            try:
+                detailed_solution(op, expr, x, result, payload.lower, payload.upper)
+            except Exception:
+                result["steps"].append("A more detailed rule breakdown is unavailable for this expression.")
+                result.setdefault("step_latex", [])
+        else:
+            result.pop("steps", None)
+            result.pop("step_latex", None)
+        result["steps_included"] = payload.include_steps
         result["compute_ms"] = round((perf_counter() - started) * 1000, 1)
         return result
 

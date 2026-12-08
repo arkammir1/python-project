@@ -33,6 +33,12 @@ let mathActive = false;
 let calculationCache = new Map();
 let graphLibrary = null;
 let activeCalculation = null;
+let activeSteps = null;
+let currentResult = null;
+let startupState = 'idle';
+let startupRequest = null;
+let startupStarted = 0;
+let startupTimer = null;
 
 
 const operationArea = document.getElementById("operation-area");
@@ -119,6 +125,7 @@ function updateInputState() {
   solveButton.setAttribute("aria-label", pendingImage ? "Recognize attached expression" : "Show operations");
   solveButton.setAttribute("aria-busy", String(busy));
   if (!hasText || pendingImage) graphRange.hidden = true;
+  updateStartupPreview();
 }
 
 function showOperations() {
@@ -150,6 +157,7 @@ function submitInput() {
 }
 
 mathInput.addEventListener("input", () => {
+  resetDetailedSteps();
   updateInputState();
   resultPanel.hidden = true;
   setStatus("");
@@ -216,6 +224,7 @@ keyboardButton.addEventListener("click", () => {
 textKeyboard.addEventListener("click", showTextEditor);
 
 functionInput.addEventListener("input", () => {
+  resetDetailedSteps();
   if (getActiveExpression() !== recognizedLatex) recognizedLatex = null;
   updateInputState();
   resizeInput();
@@ -233,6 +242,7 @@ functionInput.addEventListener("keydown", event => {
 solveButton.addEventListener("click", submitInput);
 
 clearButton.addEventListener("click", () => {
+  resetDetailedSteps();
   functionInput.value = "";
   if (mathReady) mathInput.setValue("");
   recognizedLatex = null;
@@ -326,7 +336,7 @@ async function prepareRecognitionImage(file) {
     const image = new Image();
     image.src = url;
     await image.decode();
-    const scale = Math.min(1, 2400 / Math.max(image.naturalWidth, image.naturalHeight));
+    const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
@@ -335,7 +345,7 @@ async function prepareRecognitionImage(file) {
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.9));
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.86));
     if (!blob || blob.size > 4 * 1024 * 1024) {
       throw new Error("Image is too large. Crop it and try again.");
     }
@@ -389,6 +399,7 @@ async function recognizeImage() {
       imageStatus.textContent = "Your input changed. Tap the arrow again to recognize.";
       return;
     }
+    markStartupReady();
     recognizedLatex = data.latex.trim();
     functionInput.value = recognizedLatex;
     if (mathReady) showMathEditor(recognizedLatex);
@@ -642,7 +653,9 @@ async function calculate(operationName) {
 
   document.getElementById("plot-confirm").disabled = true;
 
-  setStatus("Working through the mathematics...");
+  resetDetailedSteps();
+  if (startupState !== "ready") { startupHint.textContent = tips[operationName] || "Your calculation is queued with the server."; }
+  setStatus(startupState === "ready" ? "Calculating your answer..." : "Connecting and calculating your answer...");
   resultPanel.hidden = true;
 
   const payload = {
@@ -650,7 +663,8 @@ async function calculate(operationName) {
     input_format: getInputFormat(),
     operation: operationName,
     lower: lower,
-    upper: upper
+    upper: upper,
+    include_steps: false
   };
 
   const controller = new AbortController();
@@ -681,13 +695,13 @@ async function calculate(operationName) {
     }
 
       if (!Object.prototype.hasOwnProperty.call(data, "answer")) throw new Error("The server is not ready. Try again.");
-      if (calculationCache.size >= 30) calculationCache.delete(calculationCache.keys().next().value);
-      calculationCache.set(key, data);
+      cacheResult(key, data);
+      markStartupReady();
     }
     if (controller.signal.aborted || expression !== getActiveExpression()) return;
     clearTimeout(slowNotice);
     renderAnswer(data.answer, data);
-    renderSteps(data.steps, data.step_latex || []);
+    currentResult = {payload, full: Array.isArray(data.steps) ? data : null};
     typeset(resultPanel);
 
     resultPanel.hidden = false;
@@ -703,7 +717,7 @@ async function calculate(operationName) {
       plot.innerHTML = "";
     }
 
-    setStatus("Calculation complete.");
+    setStatus("Calculation complete." + (Number.isFinite(data.compute_ms) ? ` Server computation: ${data.compute_ms} ms.` : ""));
 
     resultPanel.scrollIntoView({
       behavior: "smooth",
@@ -772,6 +786,7 @@ document.getElementById("plot-confirm").addEventListener("click", () => {
 // =========================================
 
 document.getElementById("new-calculation").addEventListener("click", () => {
+  resetDetailedSteps();
   resultPanel.hidden = true;
   setStatus("Enter another equation.");
 
@@ -847,6 +862,180 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   });
 }
 
+
+// Startup health check: a single request, not a recurring keep-alive.
+const startupPanel = document.getElementById("startup-panel");
+const startupLabel = document.getElementById("startup-label");
+const startupPreview = document.getElementById("startup-preview");
+const startupHint = document.getElementById("startup-hint");
+const startupRetry = document.getElementById("startup-retry");
+const startupClock = document.getElementById("startup-clock");
+const stepsToggle = document.getElementById("steps-toggle");
+const stepsTarget = document.getElementById("steps");
+const challenges = [
+  {question:"What is the derivative of x³?", choices:["x²","3x²","3x"], correct:1, note:"Power rule: multiply by the exponent and reduce it by one."},
+  {question:"Which value is excluded from the domain of 1/(x − 2)?", choices:["0","−2","2"], correct:2, note:"The denominator cannot equal zero."},
+  {question:"What is the integral of 2x?", choices:["x² + C","2 + C","2x² + C"], correct:0, note:"Increase the exponent and divide by the new exponent."},
+  {question:"For f(x) = x², where is its stationary point?", choices:["1","0","−1"], correct:1, note:"Set f′(x) = 2x = 0."}
+];
+let challengeIndex = 0;
+function showChallenge() {
+  const item = challenges[challengeIndex];
+  document.getElementById("challenge-question").textContent = item.question;
+  const choices = document.getElementById("challenge-choices");
+  const feedback = document.getElementById("challenge-feedback");
+  feedback.textContent = "";
+  choices.replaceChildren();
+  item.choices.forEach((choice, i) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = choice;
+    button.addEventListener("click", () => {
+      feedback.textContent = (i === item.correct ? "Correct! " : "Answer: " + item.choices[item.correct] + ". ") + item.note;
+      choices.querySelectorAll("button").forEach(b => b.disabled = true);
+    });
+    choices.appendChild(button);
+  });
+}
+document.getElementById("challenge-next").addEventListener("click", () => {
+  challengeIndex = (challengeIndex + 1) % challenges.length;
+  showChallenge();
+});
+showChallenge();
+const tips = {
+  differentiate: "Think about the power, product or chain rule before differentiating.",
+  integrate: "Look for a substitution or a standard antiderivative.",
+  maxima_minima: "Stationary points occur where the first derivative is zero.",
+  domain: "Check denominators, roots and logarithms for restrictions.",
+  discontinuity: "Look for points where the function is undefined.",
+  graph: "Choose an interval that includes the features you want to inspect."
+};
+
+function updateStartupPreview() {
+  if (startupState === "ready" || startupState === "idle") return;
+  const expression = getActiveExpression();
+  startupPreview.textContent = expression ? "Your input: " + expression : "Enter a function, or attach an image while the server starts.";
+  if (expression && getInputFormat() === "latex" && window.katex) {
+    const math = document.createElement("span");
+    try {
+      window.katex.render(expression, math, {throwOnError:true,trust:false});
+      startupPreview.replaceChildren(document.createTextNode("Your input: "),math);
+    } catch (_) { /* keep plain input */ }
+  }
+}
+
+function markStartupReady() {
+  startupState = "ready";
+  startupPanel.hidden = true;
+  clearInterval(startupTimer);
+}
+
+function warmServer() {
+  if (startupRequest) return startupRequest;
+  startupState = "connecting";
+  startupStarted = Date.now();
+  startupPanel.hidden = false;
+  startupRetry.hidden = true;
+  startupLabel.textContent = "Connecting to the math engine";
+  startupHint.textContent = "You can type, review your expression or select an operation while the server starts.";
+  startupClock.textContent = "0 s";
+  updateStartupPreview();
+  clearInterval(startupTimer);
+  startupTimer = setInterval(() => {
+    const seconds = Math.floor((Date.now() - startupStarted)/1000);
+    startupClock.textContent = seconds + " s";
+    if (startupState === "connecting" && seconds >= 5) startupLabel.textContent = "The server may be waking up";
+  }, 1000);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 85000);
+  startupRequest = fetch(API_URL + "/health", {cache:"no-store",signal:controller.signal})
+    .then(async response => {
+      if (!response.ok) throw new Error("Health request failed");
+      const data = await response.json();
+      if (data.status !== "ok") throw new Error("Backend is not ready");
+      markStartupReady();
+      return true;
+    })
+    .catch(() => {
+      if (startupState !== "ready") {
+        startupState = "failed";
+        startupLabel.textContent = "Connection not confirmed";
+        startupHint.textContent = "Check your internet connection or retry. Your expression is preserved.";
+        startupRetry.hidden = false;
+      }
+      return false;
+    })
+    .finally(() => {
+      clearTimeout(timeout);
+      clearInterval(startupTimer);
+      startupRequest = null;
+    });
+  return startupRequest;
+}
+startupRetry.addEventListener("click", warmServer);
+
+function resetDetailedSteps() {
+  if (activeSteps) activeSteps.abort();
+  activeSteps = null;
+  currentResult = null;
+  stepsTarget.hidden = true;
+  stepsTarget.innerHTML = "";
+  stepsToggle.disabled = false;
+  stepsToggle.textContent = "Show detailed solution";
+  stepsToggle.setAttribute("aria-expanded", "false");
+}
+
+function cacheResult(key, data) {
+  if (calculationCache.size >= 30) calculationCache.delete(calculationCache.keys().next().value);
+  calculationCache.set(key, data);
+}
+
+stepsToggle.addEventListener("click", async () => {
+  if (!currentResult || resultPanel.hidden) return;
+  if (!stepsTarget.hidden) {
+    stepsTarget.hidden = true;
+    stepsToggle.textContent = "Show detailed solution";
+    stepsToggle.setAttribute("aria-expanded","false");
+    return;
+  }
+  const selected = currentResult;
+  const payload = {...selected.payload, include_steps:true};
+  const key = JSON.stringify(payload);
+  const controller = new AbortController();
+  activeSteps = controller;
+  const timeout = setTimeout(() => controller.abort(), 120000);
+  stepsToggle.disabled = true;
+  stepsToggle.textContent = "Preparing detailed solution…";
+  try {
+    let data = selected.full || calculationCache.get(key);
+    if (!data) {
+      const response = await fetch(API_URL + "/analyze", {method:"POST", headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:controller.signal});
+      data = await response.json().catch(() => ({}));
+      if (!response.ok || !Array.isArray(data.steps)) throw new Error(data.detail || "Detailed solution unavailable.");
+      cacheResult(key,data);
+    }
+    if (controller.signal.aborted || currentResult !== selected || resultPanel.hidden) return;
+    selected.full = data;
+    renderSteps(data.steps,data.step_latex || []);
+    typeset(stepsTarget);
+    stepsTarget.hidden = false;
+    stepsToggle.textContent = "Hide detailed solution";
+    stepsToggle.setAttribute("aria-expanded","true");
+  } catch (error) {
+    if (currentResult === selected && !resultPanel.hidden) {
+      stepsToggle.textContent = "Retry detailed solution";
+      setStatus("The final answer is still available. Could not load detailed steps.");
+    }
+  } finally {
+    clearTimeout(timeout);
+    if (activeSteps === controller) {
+      activeSteps = null;
+      stepsToggle.disabled = false;
+      if (stepsToggle.textContent === "Preparing detailed solution…") stepsToggle.textContent = "Show detailed solution";
+    }
+  }
+});
+
 // =========================================
 // INITIAL STATE
 // =========================================
@@ -862,4 +1051,4 @@ customElements.whenDefined("math-field").then(() => {
 
 // A single health request on opening the app starts waking the free server
 // while the user is entering a function. No recurring keep-alive polling.
-fetch(API_URL + "/health", {cache: "no-store"}).catch(() => {});
+warmServer();

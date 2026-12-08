@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 import sympy as sp
 
 from backend.main import AnalysisRequest, analyze
@@ -13,6 +14,15 @@ class WorkedSolutionsTests(unittest.TestCase):
 
     def check_rule(self, result, name):
         self.assertIn(name.lower(), " ".join(result["steps"]).lower())
+
+    def test_answer_only_skips_worked_steps(self):
+        with patch("backend.main.detailed_solution") as detailed:
+            r = analyze(AnalysisRequest(expression="x^3+2*x", operation="differentiate", include_steps=False))
+            detailed.assert_not_called()
+        self.assertEqual(r["answer"], "3*x**2 + 2")
+        self.assertFalse(r["steps_included"])
+        self.assertNotIn("steps", r)
+        self.assertNotIn("step_latex", r)
 
     def test_polynomial_derivative(self):
         r = self.solve("x^3+2*x", "differentiate")
