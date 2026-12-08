@@ -1,4 +1,0 @@
--r requirements.txt
-pix2tex==0.1.4
-numpy<2
-albumentations<2

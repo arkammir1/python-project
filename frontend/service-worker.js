@@ -1,11 +1,11 @@
 
-const CACHE_NAME = "python-math-engine-v10";
+const CACHE_NAME = "python-math-engine-v11";
 
 const APP_SHELL = [
   "./",
   "./index.html",
   "./style.css?v=052",
-  "./app.js?v=054",
+  "./app.js?v=055",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png"

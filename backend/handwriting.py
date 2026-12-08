@@ -148,10 +148,6 @@ def recognize(data, mime, key, model):
     return extract_latex(response)
 
 
-def recognition_mode():
-    return os.getenv("OCR_MODE", "cloud").strip().lower()
-
-
 def cloud_recognize(data, mime, key, model):
     """At most three primary attempts and one backup; count every request."""
     fallback = os.getenv("GEMINI_OCR_FALLBACK_MODEL", "gemini-3.8-flash").strip()
@@ -176,47 +172,22 @@ def cloud_recognize(data, mime, key, model):
 
 
 def recognize_with_fallback(data, mime):
-    mode = recognition_mode()
-    if mode not in ("cloud", "auto", "local"):
-        raise HTTPException(503, "Invalid OCR_MODE configuration.")
-    if mode == "local":
-        return local_result(data)
     key = os.getenv("GEMINI_API_KEY", "").strip()
     model = os.getenv("GEMINI_OCR_MODEL", "gemini-3.5-flash-lite").strip()
-    try:
-        if not key:
-            raise HTTPException(503, "GEMINI_API_KEY is missing on this backend. Add it in Render Environment.")
-        if key.startswith(('"', "'")) or key.endswith(('"', "'")) or any(c.isspace() for c in key):
-            raise HTTPException(503, "GEMINI_API_KEY contains quotes or spaces. Paste only the key value in Render.")
-        if not re.fullmatch(r"[a-zA-Z0-9._-]+", model):
-            raise HTTPException(503, "Invalid GEMINI_OCR_MODEL value in Render Environment.")
-        return cloud_recognize(data, mime, key, model)
-    except HTTPException as exc:
-        if mode == "auto" and exc.status_code in (422, 429, 502, 503):
-            logger.info("Cloud recognition unavailable; trying configured local OCR")
-            return local_result(data)
-        raise
-
-
-def local_result(data):
-    try:
-        if __package__:
-            from .local_ocr import recognize_local
-        else:
-            from local_ocr import recognize_local
-        return recognize_local(data), "local"
-    except HTTPException:
-        raise
-    except Exception:
-        logger.exception("Local OCR failed")
-        raise HTTPException(503, "Local OCR unavailable. Run the offline setup and verify the model is installed.") from None
+    if not key:
+        raise HTTPException(503, "GEMINI_API_KEY is missing on this backend. Add it in Render Environment.")
+    if key.startswith(('"', "'")) or key.endswith(('"', "'")) or any(c.isspace() for c in key):
+        raise HTTPException(503, "GEMINI_API_KEY contains quotes or spaces. Paste only the key value in Render.")
+    if not re.fullmatch(r"[a-zA-Z0-9._-]+", model):
+        raise HTTPException(503, "Invalid GEMINI_OCR_MODEL value in Render Environment.")
+    return cloud_recognize(data, mime, key, model)
 
 
 @router.get("/api/recognize/status")
 def recognition_status():
     model = os.getenv("GEMINI_OCR_MODEL", "gemini-3.5-flash-lite").strip()
     return {"configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
-            "model": model, "version": "0.5.0", "mode": recognition_mode(),
+            "model": model, "version": "0.5.1", "mode": "cloud",
             "fallback_model": os.getenv("GEMINI_OCR_FALLBACK_MODEL", "gemini-3.8-flash").strip()}
 
 
