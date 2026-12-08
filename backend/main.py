@@ -24,10 +24,12 @@ from sympy.parsing.sympy_parser import (
 # Support both Render's main:app and local backend.main:app.
 if __package__:
     from .handwriting import router as handwriting_router
+    from .solution_steps import detailed_solution
 else:
     from handwriting import router as handwriting_router
+    from solution_steps import detailed_solution
 
-app = FastAPI(title="Python Math Engine API", version="0.5.2")
+app = FastAPI(title="Python Math Engine API", version="0.5.3")
 app.include_router(handwriting_router)
 
 app.add_middleware(
@@ -298,7 +300,7 @@ def analyze(payload: AnalysisRequest):
             ]
 
         elif op in ("domain", "range_continuity"):
-            domain = S.Reals
+            domain = None
 
             try:
                 domain = sp.calculus.util.continuous_domain(
@@ -307,10 +309,10 @@ def analyze(payload: AnalysisRequest):
             except Exception:
                 pass
 
-            result["answer_fields_latex"] = {"domain": sp.latex(domain)}
+            result["answer_fields_latex"] = {"domain": sp.latex(domain)} if domain is not None else {}
             result["answer"] = {
-                "domain": fmt(domain),
-                "continuity": "Continuous on its domain (where defined).",
+                "domain": fmt(domain) if domain is not None else "Could not determine symbolically.",
+                "continuity": "Continuous on the computed continuous domain." if domain is not None else "Could not establish continuity symbolically.",
             }
 
             result["steps"] = [
@@ -319,6 +321,8 @@ def analyze(payload: AnalysisRequest):
             ]
 
             try:
+                if domain is None:
+                    raise ValueError("Domain unavailable")
                 range_value = sp.calculus.util.function_range(expr, x, domain)
                 result["answer"]["range"] = fmt(range_value)
                 result["answer_fields_latex"]["range"] = sp.latex(range_value)
@@ -364,7 +368,7 @@ def analyze(payload: AnalysisRequest):
             with np.errstate(all="ignore"):
                 ys = np.asarray(fn(xs))
 
-                if np.isscalar(ys):
+                if ys.ndim == 0:
                     ys = np.full_like(xs, ys, dtype=float)
 
                 ys = np.asarray(ys, dtype=float)
@@ -384,6 +388,12 @@ def analyze(payload: AnalysisRequest):
         else:
             raise ValueError("Choose a supported operation.")
 
+        # An explanation failure must never discard a valid symbolic answer.
+        try:
+            detailed_solution(op, expr, x, result, payload.lower, payload.upper)
+        except Exception:
+            result["steps"].append("A more detailed rule breakdown is unavailable for this expression.")
+            result.setdefault("step_latex", [])
         result["compute_ms"] = round((perf_counter() - started) * 1000, 1)
         return result
 
