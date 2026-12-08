@@ -157,6 +157,7 @@ function submitInput() {
 }
 
 mathInput.addEventListener("input", () => {
+  resetDetailedSteps();
   updateInputState();
   resultPanel.hidden = true;
   setStatus("");
@@ -223,6 +224,7 @@ keyboardButton.addEventListener("click", () => {
 textKeyboard.addEventListener("click", showTextEditor);
 
 functionInput.addEventListener("input", () => {
+  resetDetailedSteps();
   if (getActiveExpression() !== recognizedLatex) recognizedLatex = null;
   updateInputState();
   resizeInput();
@@ -240,6 +242,7 @@ functionInput.addEventListener("keydown", event => {
 solveButton.addEventListener("click", submitInput);
 
 clearButton.addEventListener("click", () => {
+  resetDetailedSteps();
   functionInput.value = "";
   if (mathReady) mathInput.setValue("");
   recognizedLatex = null;
@@ -693,12 +696,12 @@ async function calculate(operationName) {
 
       if (!Object.prototype.hasOwnProperty.call(data, "answer")) throw new Error("The server is not ready. Try again.");
       cacheResult(key, data);
+      markStartupReady();
     }
     if (controller.signal.aborted || expression !== getActiveExpression()) return;
     clearTimeout(slowNotice);
     renderAnswer(data.answer, data);
     currentResult = {payload, full: Array.isArray(data.steps) ? data : null};
-    markStartupReady();
     typeset(resultPanel);
 
     resultPanel.hidden = false;
@@ -869,6 +872,36 @@ const startupRetry = document.getElementById("startup-retry");
 const startupClock = document.getElementById("startup-clock");
 const stepsToggle = document.getElementById("steps-toggle");
 const stepsTarget = document.getElementById("steps");
+const challenges = [
+  {question:"What is the derivative of x³?", choices:["x²","3x²","3x"], correct:1, note:"Power rule: multiply by the exponent and reduce it by one."},
+  {question:"Which value is excluded from the domain of 1/(x − 2)?", choices:["0","−2","2"], correct:2, note:"The denominator cannot equal zero."},
+  {question:"What is the integral of 2x?", choices:["x² + C","2 + C","2x² + C"], correct:0, note:"Increase the exponent and divide by the new exponent."},
+  {question:"For f(x) = x², where is its stationary point?", choices:["1","0","−1"], correct:1, note:"Set f′(x) = 2x = 0."}
+];
+let challengeIndex = 0;
+function showChallenge() {
+  const item = challenges[challengeIndex];
+  document.getElementById("challenge-question").textContent = item.question;
+  const choices = document.getElementById("challenge-choices");
+  const feedback = document.getElementById("challenge-feedback");
+  feedback.textContent = "";
+  choices.replaceChildren();
+  item.choices.forEach((choice, i) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = choice;
+    button.addEventListener("click", () => {
+      feedback.textContent = (i === item.correct ? "Correct! " : "Answer: " + item.choices[item.correct] + ". ") + item.note;
+      choices.querySelectorAll("button").forEach(b => b.disabled = true);
+    });
+    choices.appendChild(button);
+  });
+}
+document.getElementById("challenge-next").addEventListener("click", () => {
+  challengeIndex = (challengeIndex + 1) % challenges.length;
+  showChallenge();
+});
+showChallenge();
 const tips = {
   differentiate: "Think about the power, product or chain rule before differentiating.",
   integrate: "Look for a substitution or a standard antiderivative.",
@@ -911,7 +944,7 @@ function warmServer() {
   startupTimer = setInterval(() => {
     const seconds = Math.floor((Date.now() - startupStarted)/1000);
     startupClock.textContent = seconds + " s";
-    if (seconds >= 5) startupLabel.textContent = "The server may be waking up";
+    if (startupState === "connecting" && seconds >= 5) startupLabel.textContent = "The server may be waking up";
   }, 1000);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 85000);
