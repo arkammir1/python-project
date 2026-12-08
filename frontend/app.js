@@ -371,7 +371,7 @@ async function recognizeImage() {
     imageStatus.textContent = "Preparing image...";
     const image = await prepareRecognitionImage(file);
     if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
-    imageStatus.textContent = "Connecting to recognition server...";
+    imageStatus.textContent = "Recognizing equation... Temporary failures are retried automatically.";
     const response = await fetch(API_URL + "/recognize", {
       method: "POST",
       headers: {"Content-Type": "image/jpeg"},
@@ -397,7 +397,7 @@ async function recognizeImage() {
     resultPanel.hidden = true;
     graphRange.hidden = true;
     updateInputState();
-    imageStatus.textContent = "Equation recognized. Check and edit it before calculating.";
+    imageStatus.textContent = data.source === "local" ? "Equation recognized locally. Check and edit it before calculating." : "Equation recognized. Check and edit it before calculating.";
     setStatus("Verify the equation, then choose an operation.");
   } catch (error) {
     if (selectedImage !== file || recognitionController !== controller) return;
