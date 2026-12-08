@@ -907,3 +907,11 @@ footer {
 .steps-toggle { width: 100%; margin-top: 16px; text-align: center; }
 .steps-toggle:hover, #startup-retry:hover { border-color: #888; }
 @media (prefers-reduced-motion: reduce) { .startup-indicator { animation: none; } }
+
+.startup-challenge { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 12px; }
+#challenge-question { font-size: 13px; margin: 7px 0 10px; line-height: 1.5; }
+.challenge-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.challenge-choices button, #challenge-next { border: 1px solid var(--border); color: var(--text); border-radius: 6px; background: transparent; padding: 7px 10px; font-size: 12px; }
+.challenge-footer { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+#challenge-feedback { font-size: 12px; color: #bbb; flex: 1; line-height: 1.4; }
+#challenge-next { margin-left: auto; flex-shrink: 0; }
