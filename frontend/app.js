@@ -37,8 +37,8 @@ let activeSteps = null;
 let currentResult = null;
 let startupState = 'idle';
 let startupRequest = null;
-let startupStarted = 0;
 let startupTimer = null;
+let startupMessageIndex = 0;
 
 
 const operationArea = document.getElementById("operation-area");
@@ -654,7 +654,6 @@ async function calculate(operationName) {
   document.getElementById("plot-confirm").disabled = true;
 
   resetDetailedSteps();
-  if (startupState !== "ready") { startupHint.textContent = tips[operationName] || "Your calculation is queued with the server."; }
   setStatus(startupState === "ready" ? "Calculating your answer..." : "Connecting and calculating your answer...");
   resultPanel.hidden = true;
 
@@ -863,89 +862,73 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
 }
 
 
-// Startup health check: a single request, not a recurring keep-alive.
+// Warm the server quietly on opening. Show a lightweight message only
+// when the user has entered a function or attached an image.
 const startupPanel = document.getElementById("startup-panel");
-const startupLabel = document.getElementById("startup-label");
-const startupPreview = document.getElementById("startup-preview");
-const startupHint = document.getElementById("startup-hint");
+const startupMessage = document.getElementById("startup-message");
 const startupRetry = document.getElementById("startup-retry");
-const startupClock = document.getElementById("startup-clock");
 const stepsToggle = document.getElementById("steps-toggle");
 const stepsTarget = document.getElementById("steps");
-const challenges = [
-  {question:"What is the derivative of x³?", choices:["x²","3x²","3x"], correct:1, note:"Power rule: multiply by the exponent and reduce it by one."},
-  {question:"Which value is excluded from the domain of 1/(x − 2)?", choices:["0","−2","2"], correct:2, note:"The denominator cannot equal zero."},
-  {question:"What is the integral of 2x?", choices:["x² + C","2 + C","2x² + C"], correct:0, note:"Increase the exponent and divide by the new exponent."},
-  {question:"For f(x) = x², where is its stationary point?", choices:["1","0","−1"], correct:1, note:"Set f′(x) = 2x = 0."}
+const startupMessages = [
+  "Even infinity has to start somewhere.",
+  "Why was six afraid of seven? Because seven eight nine.",
+  "Did you know? Zero is neither positive nor negative.",
+  "Parallel lines have so much in common. Shame they never meet.",
+  "Euler’s identity connects five fundamental mathematical constants.",
+  "Trying to find x? It’s been missing since algebra class.",
+  "A derivative measures how quickly a function changes.",
+  "Dear algebra, stop asking me to find your x.",
+  "The number π is irrational: its decimal expansion never terminates or repeats.",
+  "Calculus: where even small changes make a big difference.",
+  "The integral of a function can describe the signed area under its graph.",
+  "Why did the mathematician break up with the function? It had too many limits.",
+  "A Möbius strip has only one side and one boundary.",
+  "Some infinities are larger than others.",
+  "The sum of the first n odd positive integers is n².",
+  "There are infinitely many prime numbers.",
+  "Mathematics is the only place where buying 64 watermelons is perfectly normal.",
+  "A stationary point is not necessarily a maximum or minimum."
 ];
-let challengeIndex = 0;
-function showChallenge() {
-  const item = challenges[challengeIndex];
-  document.getElementById("challenge-question").textContent = item.question;
-  const choices = document.getElementById("challenge-choices");
-  const feedback = document.getElementById("challenge-feedback");
-  feedback.textContent = "";
-  choices.replaceChildren();
-  item.choices.forEach((choice, i) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = choice;
-    button.addEventListener("click", () => {
-      feedback.textContent = (i === item.correct ? "Correct! " : "Answer: " + item.choices[item.correct] + ". ") + item.note;
-      choices.querySelectorAll("button").forEach(b => b.disabled = true);
-    });
-    choices.appendChild(button);
-  });
+
+function stopStartupMessages() {
+  clearInterval(startupTimer);
+  startupTimer = null;
 }
-document.getElementById("challenge-next").addEventListener("click", () => {
-  challengeIndex = (challengeIndex + 1) % challenges.length;
-  showChallenge();
-});
-showChallenge();
-const tips = {
-  differentiate: "Think about the power, product or chain rule before differentiating.",
-  integrate: "Look for a substitution or a standard antiderivative.",
-  maxima_minima: "Stationary points occur where the first derivative is zero.",
-  domain: "Check denominators, roots and logarithms for restrictions.",
-  discontinuity: "Look for points where the function is undefined.",
-  graph: "Choose an interval that includes the features you want to inspect."
-};
+
+function rotateStartupMessage() {
+  startupMessage.textContent = startupMessages[startupMessageIndex];
+  startupMessageIndex = (startupMessageIndex + 1) % startupMessages.length;
+}
 
 function updateStartupPreview() {
-  if (startupState === "ready" || startupState === "idle") return;
-  const expression = getActiveExpression();
-  startupPreview.textContent = expression ? "Your input: " + expression : "Enter a function, or attach an image while the server starts.";
-  if (expression && getInputFormat() === "latex" && window.katex) {
-    const math = document.createElement("span");
-    try {
-      window.katex.render(expression, math, {throwOnError:true,trust:false});
-      startupPreview.replaceChildren(document.createTextNode("Your input: "),math);
-    } catch (_) { /* keep plain input */ }
+  const hasInput = Boolean(getActiveExpression() || selectedImage);
+  if (!hasInput || startupState === "ready" || startupState === "idle") {
+    startupPanel.hidden = true;
+    stopStartupMessages();
+    return;
+  }
+  startupPanel.hidden = false;
+  startupRetry.hidden = startupState !== "failed";
+  if (startupState === "failed") {
+    stopStartupMessages();
+    startupMessage.textContent = "Could not confirm the connection. Your input is preserved.";
+    return;
+  }
+  if (startupTimer === null) {
+    rotateStartupMessage();
+    startupTimer = setInterval(rotateStartupMessage, 4500);
   }
 }
 
 function markStartupReady() {
   startupState = "ready";
-  startupPanel.hidden = true;
-  clearInterval(startupTimer);
+  updateStartupPreview();
 }
 
 function warmServer() {
   if (startupRequest) return startupRequest;
   startupState = "connecting";
-  startupStarted = Date.now();
-  startupPanel.hidden = false;
-  startupRetry.hidden = true;
-  startupLabel.textContent = "Connecting to the math engine";
-  startupHint.textContent = "You can type, review your expression or select an operation while the server starts.";
-  startupClock.textContent = "0 s";
   updateStartupPreview();
-  clearInterval(startupTimer);
-  startupTimer = setInterval(() => {
-    const seconds = Math.floor((Date.now() - startupStarted)/1000);
-    startupClock.textContent = seconds + " s";
-    if (startupState === "connecting" && seconds >= 5) startupLabel.textContent = "The server may be waking up";
-  }, 1000);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 85000);
   startupRequest = fetch(API_URL + "/health", {cache:"no-store",signal:controller.signal})
@@ -959,15 +942,12 @@ function warmServer() {
     .catch(() => {
       if (startupState !== "ready") {
         startupState = "failed";
-        startupLabel.textContent = "Connection not confirmed";
-        startupHint.textContent = "Check your internet connection or retry. Your expression is preserved.";
-        startupRetry.hidden = false;
+        updateStartupPreview();
       }
       return false;
     })
     .finally(() => {
       clearTimeout(timeout);
-      clearInterval(startupTimer);
       startupRequest = null;
     });
   return startupRequest;

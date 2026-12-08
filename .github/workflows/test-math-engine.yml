@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'backend/**'
+      - 'frontend/**'
       - '.github/workflows/test-math-engine.yml'
   workflow_dispatch:
 permissions:
