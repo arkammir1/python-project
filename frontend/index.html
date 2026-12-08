@@ -143,6 +143,12 @@
         <div class="startup-header"><span class="startup-indicator" aria-hidden="true"></span><span id="startup-label" role="status">Connecting to the math engine</span><span id="startup-clock" aria-label="Elapsed time">0 s</span></div>
         <div id="startup-preview" class="startup-preview"></div>
         <p id="startup-hint"></p>
+        <div class="startup-challenge">
+          <span class="eyebrow">QUICK MATH CHALLENGE</span>
+          <div id="challenge-question"></div>
+          <div id="challenge-choices" class="challenge-choices"></div>
+          <div class="challenge-footer"><span id="challenge-feedback" role="status"></span><button id="challenge-next" type="button">Next question</button></div>
+        </div>
         <button id="startup-retry" type="button" hidden>Retry connection</button>
       </section>
       <p id="status" class="status" aria-live="polite"></p>
