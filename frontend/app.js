@@ -397,7 +397,7 @@ async function recognizeImage() {
     resultPanel.hidden = true;
     graphRange.hidden = true;
     updateInputState();
-    imageStatus.textContent = data.source === "local" ? "Equation recognized locally. Check and edit it before calculating." : "Equation recognized. Check and edit it before calculating.";
+    imageStatus.textContent = "Equation recognized. Check and edit it before calculating.";
     setStatus("Verify the equation, then choose an operation.");
   } catch (error) {
     if (selectedImage !== file || recognitionController !== controller) return;
